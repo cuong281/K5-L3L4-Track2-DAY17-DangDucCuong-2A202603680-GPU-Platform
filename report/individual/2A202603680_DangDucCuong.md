@@ -5,7 +5,7 @@
 - Họ và tên: Đặng Đức Cường
 - MSSV: 2A202603680
 - Lớp: L3A
-- Email:
+- Email: cuong28012k4@gmail.com
 - Link repo bài nộp: https://github.com/cuong281/K5-L3L4-Track2-DAY17-DangDucCuong-2A202603680-GPU-Platform
 - Ngày học Day17 theo lịch lớp: 1/12/2026
 - Môi trường S1: Google Colab, Tesla T4 (15 GB, sm_75), driver 580.82.07, PyTorch 2.14.1+cu130, cuDNN 9.28, Python 3.13.16, 2 vCPU
@@ -126,16 +126,21 @@ Lưu ý: 67/67 trên mới là **điểm script ước tính công khai** (các 
 
 ### Công cụ AI đã dùng
 
-Claude (Claude Code, trong VS Code) đã được dùng cho các việc sau:
+**Claude (Claude Code, trong VS Code)** đã được dùng cho các việc sau:
 
 - Hướng dẫn từng bước theo CHECKPOINTS, giải thích lỗi và khái niệm (GIL, spawn/pickle, AMP, Amdahl, Little).
 - Viết code sửa `lab/s1/pipeline.py` cho từng tag (amp, infer-batch, gpu-preproc, noitem, train-batch64) và ô kiểm tra loss trước khi đổi batch.
 - Sửa `lab/s2/demo_spawn.py`, `lab/s2/executors.py` (`run_processes`, `run_async`), `lab/s2/shard.py`; viết `policy_queue` và thử trên 200 seed × 4 mức `T_cold` bằng script tạm.
-- Tạo bảng stack trong `STACK.md` từ `env.json`; tạo khung tiêu đề cho OPTIMISE/FINDINGS.
+- Tạo bảng stack trong `STACK.md` từ `env.json`; hỗ trợ soạn khung và chỉnh sửa nội dung cho `OPTIMISE.md`, `FINDINGS.md`, `DESIGN.md`.
 - Tính sizing, viết `design.yaml` (theo ứng dụng, tải và SLO do tôi chọn) và 3 file manifest; khôi phục định dạng Markdown cho `DESIGN.md`.
-- Kiểm tra số liệu và lập luận trong OPTIMISE.md, FINDINGS.md, DESIGN.md.
+- Kiểm tra chéo số liệu, lập luận và rà soát báo cáo trước khi nộp.
 
-Phần tôi tự làm: tự điền và commit 9 dự đoán S2 cùng lý do chọn `n_workers = 4` trước khi chạy matrix (`6f50866`); chọn bài toán ứng dụng LogiX-VN (200 trạm, peak 2,000 req/s, SLO p95 200 ms) cùng các giả định tải/độ trễ và các tình huống hỏng hóc; viết/hoàn thiện phần phân tích trong `OPTIMISE.md`, `FINDINGS.md`, `DESIGN.md` và báo cáo cá nhân; tự kiểm chứng bằng cách đọc hiểu toàn bộ code đã sửa (`pipeline.py`, `demo_spawn.py`, `executors.py`, `shard.py`, `policy.py`), trực tiếp chạy lại các lệnh benchmark trên Colab/laptop và đối chiếu chéo số liệu với `python run.py status`, `python run.py s3 check`, `python run.py grade`.
+**Antigravity (Gemini)** đã được dùng cho các việc sau:
+
+- Tổng hợp số liệu và lịch sử commit đã có trong repo để soạn thảo các mục 2, 4, 5, 6 trong báo cáo cá nhân `report/individual/2A202603680_DangDucCuong.md`.
+- Chỉnh sửa, bổ sung chi tiết kỹ thuật cho 2 câu trả lời trong `submission/s1/STACK.md`.
+
+**Phần tôi tự làm:** tự chạy toàn bộ quá trình đo và khắc phục sự cố trên Google Colab Tesla T4 và laptop Windows (bao gồm đo lại sau khi Colab reset và đồng bộ kết quả về repo); tự điền và commit 9 dự đoán S2 cùng lý do chọn `n_workers = 4` trước khi chạy matrix (`6f50866`); tự chọn bài toán ứng dụng LogiX-VN (200 trạm, peak 2,000 req/s, SLO p95 200 ms), các giả định tải/độ trễ/chi phí và các tình huống hỏng hóc; tự kiểm chứng toàn bộ bài làm bằng cách đọc hiểu code đã sửa (`pipeline.py`, `demo_spawn.py`, `executors.py`, `shard.py`, `policy.py`), chạy lại các lệnh benchmark và đối chiếu khớp toàn bộ số liệu với `python run.py status`, `python run.py s3 check`, `python run.py grade`.
 
 ## 7. Tài liệu tham khảo
 
@@ -143,4 +148,3 @@ Phần tôi tự làm: tự điền và commit 9 dự đoán S2 cùng lý do ch�
 - PyTorch Automatic Mixed Precision: https://pytorch.org/docs/stable/amp.html
 - Python `multiprocessing` (start method spawn, safe importing of main module): https://docs.python.org/3/library/multiprocessing.html
 - KEDA ScaledObject: https://keda.sh/docs/latest/reference/scaledobject-spec/
-<!-- Thêm nguồn khác nếu có. -->
