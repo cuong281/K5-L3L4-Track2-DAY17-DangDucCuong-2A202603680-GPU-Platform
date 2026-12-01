@@ -41,8 +41,16 @@ class ParcelImages(torch.utils.data.Dataset):
         return len(self.y)
 
     def __getitem__(self, i):
-        img = Image.fromarray(self.x[i]).resize((IMAGE_SIZE, IMAGE_SIZE), Image.BILINEAR)
-        return self.tf(img), int(self.y[i])
+        return torch.from_numpy(self.x[i]), int(self.y[i])   # uint8 HWC 32x32, resize on GPU
+
+
+def _gpu_prep(x):
+    """uint8 [N,32,32,3] on device -> normalized float [N,3,64,64], done on the GPU."""
+    x = x.permute(0, 3, 1, 2).float().div_(255)
+    x = F.interpolate(x, size=(IMAGE_SIZE, IMAGE_SIZE), mode="bilinear", align_corners=False)
+    mean = torch.tensor(MEAN, device=x.device).view(1, 3, 1, 1)
+    std = torch.tensor(STD, device=x.device).view(1, 3, 1, 1)
+    return (x - mean) / std
 
 
 def build_model() -> torch.nn.Module:
@@ -69,6 +77,7 @@ def train_one_epoch(model, opt, loader, device) -> list[float]:
     scaler = torch.amp.GradScaler("cuda")
     for step, (x, y) in enumerate(loader):
         x, y = x.to(device), y.to(device)
+        x = _gpu_prep(x)
         with torch.autocast("cuda", dtype=torch.float16):
             loss = F.cross_entropy(model(x), y)
         opt.zero_grad()
@@ -87,5 +96,6 @@ def prepare_for_inference(model, device):
 
 @torch.no_grad()
 def infer_step(model, x):
+    x = _gpu_prep(x)
     with torch.autocast("cuda", dtype=torch.float16):
         return model(x)
