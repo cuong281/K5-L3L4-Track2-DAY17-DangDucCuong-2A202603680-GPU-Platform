@@ -1,0 +1,33 @@
+# Ingest tier: CPU-bound Python decode/validate. One pod runs 4 worker processes
+# (Section 2: W1 threads 1.02x, processes S(4)=2.83x), so CPU request = 4.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parcel-ingest
+  labels: {app: parcel-ingest, tier: ingest}
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: parcel-ingest}
+  template:
+    metadata:
+      labels: {app: parcel-ingest, tier: ingest}
+    spec:
+      containers:
+        - name: ingest
+          image: registry.example.com/logix/parcel-ingest:1.4.0
+          args: ["--processes=4"]
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: CLASSIFIER_URL, value: http://parcel-classifier}
+          resources:
+            requests: {cpu: "4", memory: 1Gi}
+            limits: {cpu: "4", memory: 2Gi}
+          readinessProbe:              # ready once all 4 worker processes are up and the queue is reachable
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10

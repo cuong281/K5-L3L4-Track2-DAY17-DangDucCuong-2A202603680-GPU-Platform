@@ -1,0 +1,71 @@
+# Section 3 · machine-readable half of the design. The checker recomputes every number here.
+# The WHY lives in DESIGN.md. Assumptions are marked; measured numbers cite results/s1.json, results/s2.json.
+app:
+  name: "LogiX-VN parcel image classifier at 200 sorting stations"
+  one_line: "Sorting-station cameras send one 32x32 parcel crop per parcel; the service returns a class label that drives the diverter, using the ResNet-18 from Section 1."
+load:
+  peak_rps: 2000      # ASSUMPTION: 200 stations x 10 parcels/s at shift-change peak (today: 1 station, 100x users)
+  peak_to_avg: 3      # ASSUMPTION: avg ~667 req/s over the day; peaks when trucks arrive at shift change
+  slo_p95_ms: 200     # diverter needs the label before the parcel reaches the gate
+  assumption_why: "100x of one station today = ~100 stations; x2 belts per station = 200 stations. 10 parcels/s per belt at peak; peak/avg 3 from shift-change truck arrivals. SLO 200 ms = belt travel time from camera to diverter gate."
+tiers:
+  - name: "ingest"            # receive camera crop, decode, validate, push to inference queue
+    kind: "Deployment"
+    bound: "cpu"              # pure-Python decode/validate: GIL-bound, scale with processes not threads (S2 W1)
+    load_share: 1.0
+    per_replica_rps: 1414.8   # ASSUMPTION 500 img/s per process x S(4)=2.83 measured for W1 processes in S2
+    target_util: 0.6
+    replicas_peak: 3          # ceil(2000*1.0 / (1414.8*0.6)) = 3
+    replicas_min: 1
+    latency_s: 0.005
+    in_flight: 10             # L = 2000 * 0.005
+    cold_start_s: 10
+    scale_signal: "queue_depth"
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: "inference"         # dynamic batching (max 256 / 20 ms window) on the GPU, uint8 in, resize on GPU
+    kind: "Deployment"
+    bound: "gpu"
+    load_share: 1.0
+    per_replica_rps: 23662.3  # X_gpu measured in S1 (bench_train-batch64, batch 256, T4)
+    target_util: 0.5          # headroom for bursts and for lambda*T_cold while a replacement pod starts
+    replicas_peak: 1          # ceil(2000*1.0 / (23662.3*0.5)) = 1
+    replicas_min: 1
+    latency_s: 0.030          # <= 20 ms batching window + ~9.5 ms p95 per batch of 256 (S1)
+    in_flight: 60             # L = 2000 * 0.030
+    cold_start_s: 60          # ASSUMPTION pod: image pull (cached) + CUDA init + weights; model part measured 0.2 s in S1
+    scale_signal: "queue_depth"
+    gpu: {type: "nvidia-tesla-t4", per_replica: 1, sharing: dedicated}
+  - name: "result-writer"     # write label to the diverter PLC + parcel DB
+    kind: "Deployment"
+    bound: "io"               # waits on network: async with a concurrency cap (S2 W3 async 4.16x at n=4)
+    load_share: 1.0
+    per_replica_rps: 3200     # ASSUMPTION 20 ms per write, 64 in flight per pod (asyncio.Semaphore) -> 64/0.02
+    target_util: 0.6
+    replicas_peak: 2          # ceil(2000*1.0 / (3200*0.6)) = 2
+    replicas_min: 1
+    latency_s: 0.020
+    in_flight: 40             # L = 2000 * 0.020
+    cold_start_s: 5
+    scale_signal: "concurrency"
+    gpu: {type: none, per_replica: 0, sharing: none}
+evidence:
+  from_s1: {X_gpu_img_s: 23662.31463465047, T_cold_s: 0.20167410699968968}
+  from_s2: {queue_policy_p95_wait_s: 2, cpu_policy_p95_wait_s: 190}
+cost:
+  gpu_hour_usd: 0.35            # ASSUMPTION on-demand T4 GPU price (cloud list price, GPU only)
+  gpu_hours_per_day_min: 24     # 1 T4 always on
+  gpu_hours_per_day_peak: 24    # peak still fits one T4 (2000 / 23662 = 8.5 % busy)
+  usd_per_1k_requests: 0.00035  # (24*0.35 GPU + 14 vCPU*0.035*24 CPU) / 57.6M req/day * 1000
+failure_modes:
+  - what: "Lighting or camera change at a station (night shift, dirty lens) shifts images; the model keeps answering confidently wrong"
+    detect: "per-station histogram of predicted classes and mean softmax confidence vs a 7-day baseline; alert on drift"
+    respond: "route that station's low-confidence parcels to the manual lane, page the site, add the station's images to the retraining set"
+  - what: "Shift-change truck burst above 2000 req/s; queue grows faster than one cold start can absorb"
+    detect: "inference queue depth and age of the oldest queued crop > 100 ms (half the SLO budget)"
+    respond: "scale on queue depth (not CPU, see S2: CPU policy p95 wait 190 s vs queue policy 2 s); GPU batch grows toward 256 so throughput rises without a new pod; past the SLO, divert to the manual lane"
+  - what: "GPU node preempted or the inference pod is rescheduled: ~60 s with no GPU replica"
+    detect: "readinessProbe fails / ready GPU replicas = 0; inference consumer lag rises"
+    respond: "queue holds lambda*T_cold = 2000*60 = 120k crops; parcels keep moving to the manual lane meanwhile; keep a warm image cached on the GPU node pool"
+  - what: "New model version changes labels (bad export, fp16 issue) and mis-sorts parcels"
+    detect: "shadow traffic: new version's prediction agreement with the current version < 98 % (same guard as S1 bench)"
+    respond: "block the rollout and roll back automatically; keep the previous model version deployed"

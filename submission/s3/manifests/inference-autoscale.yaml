@@ -1,0 +1,32 @@
+# Scale the inference tier on queued work, not on CPU (Section 2: the CPU policy never scaled,
+# p95 wait 190 s; the queue policy kept p95 wait at 2 s). Requires KEDA + Prometheus.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: parcel-classifier
+spec:
+  scaleTargetRef:
+    name: parcel-classifier
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  pollingInterval: 5          # same decision interval as the Section 2 policy
+  cooldownPeriod: 120         # >= 2x pod cold start (60 s): do not pay the cold start twice
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - {type: Pods, value: 1, periodSeconds: 60}
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - {type: Pods, value: 2, periodSeconds: 15}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring:9090
+        # crops waiting for a GPU batch, summed over pods
+        query: sum(parcel_inference_queue_depth)
+        # one replica can absorb ~0.5 * 23662 img/s; trigger at 5,000 queued (~0.4 s of work)
+        threshold: "5000"

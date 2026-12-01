@@ -1,0 +1,61 @@
+# Inference tier: ResNet-18 from Section 1 on one dedicated T4.
+# readinessProbe hits /ready, which returns 200 only after weights are loaded AND one warm-up
+# batch has run on the GPU, so the Service never routes crops to a pod that is still in cold start.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parcel-classifier
+  labels: {app: parcel-classifier, tier: inference}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: parcel-classifier}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}   # new pod must be Ready before the old one goes
+  template:
+    metadata:
+      labels: {app: parcel-classifier, tier: inference}
+    spec:
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-tesla-t4
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: classifier
+          image: registry.example.com/logix/parcel-classifier:1.4.0
+          args: ["--max-batch=256", "--batch-window-ms=20", "--precision=fp16"]
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: MODEL_PATH, value: /models/resnet18-parcel-1.4.0.pt}
+          resources:
+            requests: {cpu: "2", memory: 4Gi, nvidia.com/gpu: 1}
+            limits: {memory: 6Gi, nvidia.com/gpu: 1}
+          startupProbe:                  # allow up to 120 s for CUDA init + weight load
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:                # 200 only when model loaded and warm-up batch done
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:                 # process alive; does not depend on the GPU queue
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: parcel-models}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: parcel-classifier
+spec:
+  selector: {app: parcel-classifier}
+  ports:
+    - {name: http, port: 80, targetPort: http}
