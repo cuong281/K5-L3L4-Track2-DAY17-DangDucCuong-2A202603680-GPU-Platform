@@ -7,11 +7,19 @@ There are two separate problems in the code below.
 """
 from __future__ import annotations
 
+import hashlib
+
 
 def shard_key(parcel_id: str) -> str:
     # parcel ids look like "HCM-0042-0000137": depot - route - sequence
-    return parcel_id.split("-")[0]
+    # Bug 2 (skew): keying on the depot sends every HCM parcel (~45 % of the data) to one
+    # worker. The full id is unique per parcel, so parcels spread evenly across workers.
+    return parcel_id
 
 
 def shard_of(key: str, n: int) -> int:
-    return hash(key) % n
+    # Bug 1 (lost/duplicated parcels): built-in hash() of a str is salted per process
+    # (PYTHONHASHSEED), so each spawned worker computed a different owner for the same key.
+    # A content hash gives the same answer in every process, on every machine, every run.
+    digest = hashlib.blake2b(key.encode(), digest_size=8).digest()
+    return int.from_bytes(digest, "big") % n
