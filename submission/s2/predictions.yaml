@@ -1,0 +1,19 @@
+n_workers: 4
+
+w1_route_cost:
+  threads: 5.0
+  processes: 2.0
+  async: 6.0
+  why: "Route cost is CPU-bound, so processes can use multiple CPU cores."
+
+w2_checksum:
+  threads: 5.0
+  processes: 2.0
+  async: 6.0
+  why: "Checksum calculation is CPU-intensive, so multiprocessing is expected to perform better."
+
+w3_remote_call:
+  threads: 3.0
+  processes: 5.0
+  async: 1.0
+  why: "Remote calls are I/O-bound, so async can handle many waiting operations efficiently."
