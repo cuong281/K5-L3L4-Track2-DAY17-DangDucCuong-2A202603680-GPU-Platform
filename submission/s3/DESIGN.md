@@ -187,7 +187,7 @@ Batch đầu tiên trên GPU rất chậm (khởi tạo CUDA context, cuDNN auto
 
 **`maxUnavailable: 0` khi rollout.** Tầng GPU chỉ có 1 replica. Nếu maxUnavailable lớn hơn 0, rollout tắt pod cũ trước, gây 60 s không có inference, tức khoảng 120k kiện đi làn thủ công do chính mình deploy. Với maxUnavailable: 0, pod mới phải ready rồi pod cũ mới bị tắt. Cái giá: lúc rollout cần thêm 1 GPU tạm thời.
 
-**`cooldownPeriod: 120`.** Giá trị này ≥ 2 × cold start (60 s). Nếu scale-down quá sớm rồi burst tiếp theo tới, pod mới lại mất 60 s, gây dao động (flapping). Đây cũng là logic scale-down của policy_queue trong S2: chỉ giảm replica khi hàng đợi đã về gần 0 và duy trì đủ lâu.
+**`cooldownPeriod: 120`.** Giá trị này ≥ 2 × cold start (60 s). Nếu scale-down quá sớm rồi burst tiếp theo tới, pod mới lại mất 60 s, gây dao động (flapping). Đây cũng là logic scale-down của policy_queue trong S2: chỉ giảm khi mọi khuyến nghị trong cold_s giây gần nhất đều thấp hơn số worker hiện tại.
 
 ## 7. Khi nó hỏng
 
